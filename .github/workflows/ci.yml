@@ -30,7 +30,15 @@ jobs:
           TOPOROTOR_TEST_REAL_OCR: '1'
         run: python -m unittest discover -s tests -v
       - name: Audit locked runtime dependencies
-        run: pip-audit -r ocr-service/requirements.lock.txt
+        # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) is in Pillow's ImageMath, up to and including
+        # 13.0.0, with no fixed release yet. The OCR service never uses ImageMath; the guard below
+        # fails the build if it ever does. Remove the ignore once a fixed Pillow is locked.
+        run: |
+          if grep -rnE 'ImageMath|PIL\.ImageMath' ocr-service --include='*.py'; then
+            echo '::error::ocr-service uses ImageMath; CVE-2026-137940 may not be ignored any more.'
+            exit 1
+          fi
+          pip-audit -r ocr-service/requirements.lock.txt --ignore-vuln CVE-2026-137940
   game:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
