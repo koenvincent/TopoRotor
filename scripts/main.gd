@@ -42,7 +42,6 @@ var calm_button: Button
 # The Beeld slider: tunes the graphics back on a tablet that struggles (GraphicsLook).
 var graphics_slider: HSlider
 var graphics_label: Label
-var graphics_hint: Label
 var graphics_timer: Timer
 var world_environment: Environment
 var sun_light: DirectionalLight3D
@@ -1016,15 +1015,18 @@ func build_menu() -> void:
 	calm_button.add_theme_font_size_override("font_size",15)
 	calm_button.tooltip_text="Zet schudden, felle flitsen, confetti en pulserende effecten uit. Het goed- of fout-signaal blijft staan."
 	tone_button(calm_button,"ghost",12,12)
-	col.add_child(calm_button)
-	update_calm_button()
-	# Beeld: four steps from Snelst to Mooist. The world is rebuilt once the slider rests.
+	# Beeld shares the row with Rustige beelden, so the menu keeps its height.
 	var graphics_row=HBoxContainer.new()
 	graphics_row.add_theme_constant_override("separation",12)
 	col.add_child(graphics_row)
+	calm_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	graphics_row.add_child(calm_button)
+	update_calm_button()
+	# Beeld: four steps from Snelst to Mooist. The world is rebuilt once the slider rests.
 	graphics_label=label("",15,CREAM)
 	graphics_label.name="GraphicsLabel"
-	graphics_label.custom_minimum_size.x=150
+	graphics_label.custom_minimum_size.x=128
+	graphics_label.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	graphics_row.add_child(graphics_label)
 	graphics_slider=HSlider.new()
 	graphics_slider.name="Graphics"
@@ -1033,16 +1035,13 @@ func build_menu() -> void:
 	graphics_slider.step=1
 	graphics_slider.tick_count=GraphicsLook.LEVELS.size()
 	graphics_slider.ticks_on_borders=true
-	graphics_slider.custom_minimum_size=Vector2(0,40)
+	graphics_slider.custom_minimum_size=Vector2(110,40)
 	graphics_slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	graphics_slider.size_flags_stretch_ratio=.8
 	graphics_slider.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	graphics_slider.tooltip_text="Loopt het spel niet soepel op deze tablet? Schuif naar links voor een lichter beeld."
 	graphics_slider.value=GraphicsLook.level
 	graphics_slider.value_changed.connect(func(value): set_graphics(int(value)))
 	graphics_row.add_child(graphics_slider)
-	graphics_hint=label("",13,MUTED)
-	graphics_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(graphics_hint)
 	graphics_timer=Timer.new()
 	graphics_timer.one_shot=true
 	graphics_timer.wait_time=.45
@@ -2192,7 +2191,7 @@ func update_graphics_controls() -> void:
 		return
 	graphics_slider.set_value_no_signal(GraphicsLook.level)
 	graphics_label.text=GraphicsLook.level_text()
-	graphics_hint.text=GraphicsLook.level_hint()
+	graphics_slider.tooltip_text="%s\nLoopt het spel niet soepel? Schuif naar links." % GraphicsLook.level_hint()
 
 func toggle_calm() -> void:
 	saved.calm=not calm_on()

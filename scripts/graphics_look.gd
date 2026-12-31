@@ -42,10 +42,10 @@ static func level_text() -> String:
 
 # What a level adds, for the hint under the slider.
 static func level_hint() -> String:
-	return ["Zo licht mogelijk: geen schaduwen en geen gloed. Voor een tablet die hapert.",
-		"Het eenvoudige beeld: schaduwen en gloed, gewoon water.",
-		"Korrel op het land, glinsterend water dat de lucht spiegelt, zachte schaduwen en warmere kleuren.",
-		"Alles van Mooi, plus schaduw onderaan huizen en bomen, zonnestralen en scherpere randen."][level]
+	return ["Snelst: geen schaduwen, gloed of anti-aliasing.",
+		"Eenvoudig: het beeld van eerst.",
+		"Mooi: korrel op het land, spiegelend water, zachte schaduwen, warmere kleuren.",
+		"Mooist: ook schaduw onderaan huizen en bomen, zonnestralen en scherpere randen."][level]
 static var _detail: NoiseTexture2D
 static var _bumps: NoiseTexture2D
 static var _sky_fine: Sky
