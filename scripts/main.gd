@@ -39,6 +39,14 @@ var nl_route_select: OptionButton
 var mode_select: OptionButton
 var mute_button: Button
 var calm_button: Button
+# The Beeld slider: tunes the graphics back on a tablet that struggles (GraphicsLook).
+var graphics_slider: HSlider
+var graphics_label: Label
+var graphics_hint: Label
+var graphics_timer: Timer
+var world_environment: Environment
+var sun_light: DirectionalLight3D
+var world_look: Array = []
 var hint_button: Button
 var photo_dialog: PanelContainer
 var photo_backdrop: ColorRect
@@ -54,7 +62,7 @@ var ocr_input_snapshot: String = ""
 var ocr_retry_after_msec: int = 0
 # Test/capture harness is only reachable from debug (editor/CI) builds, never from release exports.
 var is_test_mode: bool = OS.is_debug_build() and OS.get_cmdline_user_args().has("--smoke-test")
-var is_capture_mode: bool = OS.is_debug_build() and (OS.get_cmdline_user_args().has("--capture") or OS.get_cmdline_user_args().has("--capture-fx") or OS.get_cmdline_user_args().has("--capture-learn") or OS.get_cmdline_user_args().has("--capture-ui") or OS.get_cmdline_user_args().has("--capture-hangar") or OS.get_cmdline_user_args().has("--capture-quiz"))
+var is_capture_mode: bool = OS.is_debug_build() and (OS.get_cmdline_user_args().has("--capture") or OS.get_cmdline_user_args().has("--capture-fx") or OS.get_cmdline_user_args().has("--capture-learn") or OS.get_cmdline_user_args().has("--capture-ui") or OS.get_cmdline_user_args().has("--capture-hangar") or OS.get_cmdline_user_args().has("--capture-quiz") or OS.get_cmdline_user_args().has("--capture-graphics"))
 # Smoke tests exercise the real save path against a separate file, never the player's profile.
 var save_path: String = "user://smoke-progress.json" if is_test_mode else "user://progress.json"
 var http: HTTPRequest
@@ -260,6 +268,7 @@ func _ready() -> void:
 		order_rng.randomize()
 	if not is_test_mode and not is_capture_mode:
 		load_save()
+	GraphicsLook.set_level(int(saved.get("graphics",GraphicsLook.DEFAULT_LEVEL)))
 	build_environment()
 	helicopter.configure(equipped())
 	helicopter.apply_paint(saved.get("paint",{}))
@@ -276,7 +285,7 @@ func _ready() -> void:
 		call_deferred("smoke_test")
 	if is_capture_mode:
 		var args=OS.get_cmdline_user_args()
-		call_deferred("capture_effects_only" if args.has("--capture-fx") else "capture_learning_only" if args.has("--capture-learn") else "capture_ui" if args.has("--capture-ui") else "capture_hangar" if args.has("--capture-hangar") else "capture_quiz" if args.has("--capture-quiz") else "capture_preview")
+		call_deferred("capture_graphics" if args.has("--capture-graphics") else "capture_effects_only" if args.has("--capture-fx") else "capture_learning_only" if args.has("--capture-learn") else "capture_ui" if args.has("--capture-ui") else "capture_hangar" if args.has("--capture-hangar") else "capture_quiz" if args.has("--capture-quiz") else "capture_preview")
 
 func build_environment() -> void:
 	var env = WorldEnvironment.new()
@@ -305,6 +314,7 @@ func build_environment() -> void:
 	e.adjustment_brightness=1.02
 	env.environment=e
 	add_child(env)
+	world_environment=e
 	var sun=DirectionalLight3D.new()
 	sun.rotation_degrees=Vector3(-52,-32,0)
 	sun.light_color=Color("fff2d2")
@@ -315,6 +325,8 @@ func build_environment() -> void:
 	sun.light_specular=.25
 	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(sun)
+	sun_light=sun
+	GraphicsLook.apply_environment(e,sun,get_viewport())
 	camera=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	camera.far=2000
@@ -1006,6 +1018,37 @@ func build_menu() -> void:
 	tone_button(calm_button,"ghost",12,12)
 	col.add_child(calm_button)
 	update_calm_button()
+	# Beeld: four steps from Snelst to Mooist. The world is rebuilt once the slider rests.
+	var graphics_row=HBoxContainer.new()
+	graphics_row.add_theme_constant_override("separation",12)
+	col.add_child(graphics_row)
+	graphics_label=label("",15,CREAM)
+	graphics_label.name="GraphicsLabel"
+	graphics_label.custom_minimum_size.x=150
+	graphics_row.add_child(graphics_label)
+	graphics_slider=HSlider.new()
+	graphics_slider.name="Graphics"
+	graphics_slider.min_value=0
+	graphics_slider.max_value=GraphicsLook.LEVELS.size()-1
+	graphics_slider.step=1
+	graphics_slider.tick_count=GraphicsLook.LEVELS.size()
+	graphics_slider.ticks_on_borders=true
+	graphics_slider.custom_minimum_size=Vector2(0,40)
+	graphics_slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	graphics_slider.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	graphics_slider.tooltip_text="Loopt het spel niet soepel op deze tablet? Schuif naar links voor een lichter beeld."
+	graphics_slider.value=GraphicsLook.level
+	graphics_slider.value_changed.connect(func(value): set_graphics(int(value)))
+	graphics_row.add_child(graphics_slider)
+	graphics_hint=label("",13,MUTED)
+	graphics_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(graphics_hint)
+	graphics_timer=Timer.new()
+	graphics_timer.one_shot=true
+	graphics_timer.wait_time=.45
+	graphics_timer.timeout.connect(rebuild_world_look)
+	add_child(graphics_timer)
+	update_graphics_controls()
 
 # Keeps the region tiles in step with the picker they drive.
 func sync_menu_controls() -> void:
@@ -1225,6 +1268,7 @@ func load_world(new_region: String) -> void:
 	world=TopoWorld.new()
 	add_child(world)
 	world.build(region,catalog)
+	world_look=[GraphicsLook.fine,GraphicsLook.extra]
 	fx.attach_target(world.target)
 	minimap.world=world
 	if is_instance_valid(locator):
@@ -2113,10 +2157,42 @@ func apply_calm() -> void:
 		fx.set_calm(calm_on())
 	if calm_on():
 		shake=0.0
+	if is_instance_valid(hud_fx):
+		GraphicsLook.apply_vignette(hud_fx.vignette_material,calm_on())
 
 func update_calm_button() -> void:
 	if is_instance_valid(calm_button):
 		calm_button.text="Rustige beelden: aan" if calm_on() else "Rustige beelden: uit"
+
+# Light changes (sky, grade, shadows, glow, anti-aliasing, sun shafts, water) apply at once;
+# the land textures and the baked shading of the scenery need the world rebuilt.
+func set_graphics(value: int) -> void:
+	value=clampi(value,0,GraphicsLook.LEVELS.size()-1)
+	if value==GraphicsLook.level:
+		return
+	GraphicsLook.set_level(value)
+	saved.graphics=value
+	if is_instance_valid(world_environment):
+		GraphicsLook.apply_environment(world_environment,sun_light,get_viewport())
+	apply_calm()
+	if is_instance_valid(world):
+		GraphicsLook.apply_water(world.water_material)
+	update_graphics_controls()
+	save_data()
+	if is_instance_valid(graphics_timer) and is_inside_tree():
+		graphics_timer.start()
+
+func rebuild_world_look() -> void:
+	if world_look==[GraphicsLook.fine,GraphicsLook.extra] or state!="menu":
+		return
+	load_world(region)
+
+func update_graphics_controls() -> void:
+	if not is_instance_valid(graphics_slider):
+		return
+	graphics_slider.set_value_no_signal(GraphicsLook.level)
+	graphics_label.text=GraphicsLook.level_text()
+	graphics_hint.text=GraphicsLook.level_hint()
 
 func toggle_calm() -> void:
 	saved.calm=not calm_on()
@@ -5156,6 +5232,42 @@ func smoke_test() -> void:
 	open_welcome()
 	go_back(false)
 	assert(not welcome_open and pilot_name()==pilots_before.pilot,"Back keeps the pilot that played last")
+	# Beeld slider: four levels, from Snelst to Mooist, kept on the device.
+	assert(graphics_slider.max_value==3 and graphics_slider.value==GraphicsLook.level and graphics_label.text==GraphicsLook.level_text(),"The Beeld slider shows the current level")
+	var graphics_before: int=GraphicsLook.level
+	var land_key=Color("94b68a")
+	graphics_slider.value=0
+	assert(GraphicsLook.level==0 and saved.graphics==0 and graphics_label.text=="Beeld: Snelst" and not sun_light.shadow_enabled and not world_environment.glow_enabled and get_viewport().msaa_3d==Viewport.MSAA_DISABLED,"Snelst turns off shadows, glow and anti-aliasing at once")
+	assert(world.water_material.get_shader_parameter("fine")==false and hud_fx.vignette_material.get_shader_parameter("rays")==0.0,"Snelst: plain water, no sun shafts")
+	graphics_timer.stop()
+	rebuild_world_look()
+	assert(not world.mat(land_key,false,true).normal_enabled,"Snelst: plain land")
+	set_graphics(2)
+	assert(sun_light.shadow_enabled and sun_light.shadow_blur>1.0 and world_environment.adjustment_color_correction!=null and world.water_material.get_shader_parameter("fine")==true,"Mooi: soft shadows, colour grade and reflecting water")
+	graphics_timer.stop()
+	rebuild_world_look()
+	var dressed: StandardMaterial3D=world.mat(land_key,false,true)
+	assert(dressed.normal_enabled and dressed.detail_enabled and dressed.uv1_world_triplanar and not world.mat(land_key,true).normal_enabled,"Mooi: noise and a normal map on the lit land")
+	set_graphics(3)
+	graphics_timer.stop()
+	rebuild_world_look()
+	assert(get_viewport().msaa_3d==Viewport.MSAA_4X and (hud_fx.vignette_material.get_shader_parameter("rays")>0.0)!=calm_on(),"Mooist: 4x anti-aliasing and sun shafts (not in Rustige beelden)")
+	var shaded=world.find_children("DutchScenery_*","MeshInstance3D",false,false).filter(func(n): return n.mesh.get_surface_count()>0 and n.mesh.surface_get_format(0)&Mesh.ARRAY_FORMAT_COLOR)
+	assert(not shaded.is_empty() and shaded.all(func(n): return n.material_override.vertex_color_use_as_albedo),"Mooist: buildings and trees carry baked shading towards the ground")
+	var ao_probe: ArrayMesh=GraphicsLook.bake_ao(ToyLook.rounded_box(Vector3(1,3,1)))
+	var probe_arrays=ao_probe.surface_get_arrays(0)
+	var lowest=1.0
+	var top_colour=0.0
+	for i in probe_arrays[Mesh.ARRAY_VERTEX].size():
+		var c: Color=probe_arrays[Mesh.ARRAY_COLOR][i]
+		if probe_arrays[Mesh.ARRAY_NORMAL][i].y>.99:
+			top_colour=maxf(top_colour,c.r)
+		lowest=minf(lowest,c.r)
+	assert(lowest<.75 and is_equal_approx(top_colour,1.0),"Walls darken towards the ground, a roof keeps its colour")
+	assert(ProgressStore.clean({"graphics":3}).graphics==3 and not ProgressStore.clean({"graphics":7}).has("graphics") and not ProgressStore.clean({"graphics":1.5}).has("graphics"),"The Beeld level is validated")
+	set_graphics(graphics_before)
+	graphics_timer.stop()
+	rebuild_world_look()
 	saved=pilots_before
 	apply_profile()
 	# The theme screen starts a theme route in the chosen mode.
@@ -5671,6 +5783,34 @@ func capture_effects() -> void:
 # The homework screen, every aircraft with accessories, the accessory list
 # and a few earned pilot looks, plus a jet and a plane in flight.
 # Overhoren: Kaart A half filled in, then Kaart E marked with a few mistakes.
+# The Beeld levels side by side: the same flight over the rivers near Arnhem and the
+# hangar, at every level. Run by .github/workflows/graphics-preview.yml.
+func capture_graphics() -> void:
+	saved.mute=true
+	seed(1206)
+	order_rng.seed=1206
+	DirAccess.make_dir_recursive_absolute("res://build")
+	for level in GraphicsLook.LEVELS.size():
+		set_graphics(level)
+		graphics_timer.stop()
+		return_menu()
+		load_world("nl")
+		await get_tree().create_timer(.8).timeout
+		get_viewport().get_texture().get_image().save_png("res://build/graphics-%d-hangar.png" % level)
+		mode_select.select(GameMode.PRACTICE)
+		start_mission([catalog.lookup.arnhem,catalog.lookup.nijmegen])
+		helicopter.position=world.project(5.86,51.93)+Vector3(0,flight_altitude(),0)
+		update_flight_camera(0.0,true)
+		await get_tree().create_timer(2.5).timeout
+		get_viewport().get_texture().get_image().save_png("res://build/graphics-%d-flight.png" % level)
+		change_height(1)
+		change_height(1)
+		await get_tree().create_timer(1.5).timeout
+		get_viewport().get_texture().get_image().save_png("res://build/graphics-%d-high.png" % level)
+	return_menu()
+	print("GRAPHICS CAPTURE PASSED")
+	get_tree().quit()
+
 func capture_quiz() -> void:
 	saved.mute=true
 	seed(1206)

@@ -8,7 +8,7 @@ extends RefCounted
 # Version 4 adds "stats": per pilot how many flights and tests were finished, the time flown
 # and the last day played, shown on the "Wie speelt er?" screen at launch.
 const VERSION := 4
-const KNOWN_KEYS = ["version","best","records","custom","endpoint","mute","paint","minimap_rotate","calm","points","medals","garage","boards","pilot","look","profiles","homework","quiz","quiz_open","flight_open","stats"]
+const KNOWN_KEYS = ["version","best","records","custom","endpoint","mute","paint","minimap_rotate","calm","points","medals","garage","boards","pilot","look","profiles","homework","quiz","quiz_open","flight_open","stats","graphics"]
 const DEFAULT_PILOT = "Niek"
 # Pilot profiles on one device. Each keeps its own points, medals, hangar,
 # paint, stars, record times and pilot look; the leaderboard is shared, so
@@ -333,6 +333,9 @@ static func clean(raw: Variant) -> Dictionary:
 		data.mute=raw.mute
 	if raw.get("minimap_rotate") is bool:
 		data.minimap_rotate=raw.minimap_rotate
+	# The Beeld slider (GraphicsLook levels 0 to 3) belongs to the device, not to a pilot.
+	if typeof(raw.get("graphics")) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(raw.graphics)) and float(raw.graphics)==floor(float(raw.graphics)) and float(raw.graphics)>=0 and float(raw.graphics)<=3:
+		data.graphics=int(raw.graphics)
 	if raw.get("calm") is bool:
 		data.calm=raw.calm
 	data.merge(clean_profile(raw),true)

@@ -1,0 +1,49 @@
+name: Graphics preview
+# Screenshots of every 'Beeld' level (Snelst to Mooist), rendered with the
+# Compatibility renderer on a software GPU. For looking at, not a gate: the
+# images are uploaded as the artifact 'graphics-preview'.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - assets/shaders/**
+      - scripts/graphics_look.gd
+      - scripts/world.gd
+      - scripts/dutch_scenery.gd
+      - .github/workflows/graphics-preview.yml
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load pinned Godot version and checksums
+        run: |
+          if grep -vE '^(#.*|GODOT_[A-Z0-9_]+=[A-Za-z0-9._-]+)?$' tools/godot-version.env; then
+            echo '::error::tools/godot-version.env may only hold comments and GODOT_*=value lines.'
+            exit 1
+          fi
+          grep -E '^GODOT_' tools/godot-version.env >> "$GITHUB_ENV"
+      - name: Install pinned Godot editor and a software GPU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl --fail --location --retry 3 --output /tmp/godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          echo "$GODOT_EDITOR_SHA512  /tmp/godot.zip" | sha512sum --check --strict
+          unzip -q /tmp/godot.zip -d /tmp/godot
+      - name: Import and capture every Beeld level
+        run: |
+          godot="/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          "$godot" --headless --path . --editor --import --quit
+          xvfb-run -a -s "-screen 0 1280x720x24" "$godot" --path . --rendering-driver opengl3 --resolution 1280x720 -- --capture-graphics 2>&1 | tee capture.log
+          grep -q "GRAPHICS CAPTURE PASSED" capture.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: graphics-preview
+          path: build/graphics-*.png
+          if-no-files-found: error

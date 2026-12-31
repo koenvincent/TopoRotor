@@ -78,6 +78,7 @@ func mat(color: Color, unshaded: bool = false, cull_disabled: bool = false) -> S
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if cull_disabled:
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	GraphicsLook.dress_land(m)
 	material_cache[key] = m
 	return m
 
@@ -100,6 +101,7 @@ func build(new_region: String, catalog: TopoCatalog) -> void:
 	if region in ["nl","eu"]:
 		water_material = ShaderMaterial.new()
 		water_material.shader = load("res://assets/shaders/water.gdshader")
+		GraphicsLook.apply_water(water_material)
 		sea.material_override = water_material
 	add_child(sea)
 	var colors = [Color("94b68a"),Color("a7b998"),Color("b3bea0"),Color("8eae87"),Color("bac4a1")] if region == "nl" else [Color("84b494"),Color("93b89b"),Color("a4c2a0"),Color("7da98d"),Color("b0c59f")]
@@ -463,6 +465,7 @@ func build_landscape_detail() -> void:
 		m.vertex_color_is_srgb=false
 		m.vertex_color_use_as_albedo=true
 		m.cull_mode=BaseMaterial3D.CULL_DISABLED
+		GraphicsLook.dress_land(m)
 		mesh.material_override=m
 		add_child(mesh)
 	if map_data.has("trees") and region == "nl":

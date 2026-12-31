@@ -524,6 +524,7 @@ func bake() -> void:
 	for color in surfaces:
 		var node=MeshInstance3D.new()
 		node.name="DutchScenery_"+color
-		node.mesh=surfaces[color].commit()
-		node.material_override=material(color)
+		# Mooist: walls and trees darken towards the ground (baked ambient occlusion).
+		node.mesh=GraphicsLook.bake_ao(surfaces[color].commit())
+		node.material_override=GraphicsLook.ao_material(material(color))
 		world.add_child(node)
