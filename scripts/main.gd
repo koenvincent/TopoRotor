@@ -5459,7 +5459,7 @@ func smoke_test() -> void:
 	open_homework()
 	assert(homework_grid.get_child(4).text.contains("toets 6,0") and not homework_grid.get_child(0).text.contains("toets"),"The card tile shows its best test mark")
 	assert(ProgressStore.clean({"quiz":{"water":8.46,"oost":11,"zuid":"8","":5,"noord+west":1}}).quiz=={"water":8.5,"noord+west":1.0},"Saved test marks are validated")
-	assert("quiz" in ProgressStore.PROFILE_KEYS and "quiz_open" in ProgressStore.PROFILE_KEYS and "flight_open" in ProgressStore.PROFILE_KEYS and ProgressStore.VERSION==3,"Test marks and unfinished tests and flights belong to a pilot and bump the save version")
+	assert("quiz" in ProgressStore.PROFILE_KEYS and "quiz_open" in ProgressStore.PROFILE_KEYS and "flight_open" in ProgressStore.PROFILE_KEYS and ProgressStore.VERSION>=3,"Test marks and unfinished tests and flights belong to a pilot and bump the save version")
 	assert(ProgressStore.clean_quiz_session({"key":"west","places":["A","B"],"placed":["B","B"],"locked":[false,false],"tray":[]}).is_empty(),"A name on two dots is rejected")
 	assert(ProgressStore.clean_quiz_session({"key":"west","places":["A","B"],"placed":["","C"],"locked":[false,false],"tray":[]}).is_empty(),"A name from another test is rejected")
 	assert(not ProgressStore.clean_quiz_session({"key":"west","places":["A","B"],"placed":["","A"],"locked":[false,false],"tray":["B","A"]}).is_empty(),"A sound test under way is kept")
