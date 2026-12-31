@@ -46,8 +46,8 @@ void fragment() {
   float fresnel = pow(1.0 - clamp(dot(n, view_world), 0.0, 1.0), 3.0);
   vec3 sky = mix(vec3(0.55, 0.74, 0.84), vec3(0.95, 0.9, 0.8), fresnel);
   vec3 sun_reflect = reflect(-normalize(sun_direction), n);
-  float glint = pow(clamp(dot(sun_reflect, view_world), 0.0, 1.0), 28.0) * 0.4;
-  vec3 base = mix(deep, shallow, swell * 0.3 + h * 0.25);
-  ALBEDO = mix(base, sky, 0.08 + fresnel * 0.35) + glint * vec3(1.0, 0.95, 0.82);
+  float glint = pow(clamp(dot(sun_reflect, view_world), 0.0, 1.0), 16.0) * 0.32;
+  vec3 base = mix(deep, shallow, swell * 0.3 + h * 0.5);
+  ALBEDO = mix(base, sky, 0.12 + fresnel * 0.4) + glint * vec3(1.0, 0.95, 0.82);
  }
 }

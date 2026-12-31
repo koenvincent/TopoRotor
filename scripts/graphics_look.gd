@@ -69,7 +69,7 @@ static func detail_texture() -> NoiseTexture2D:
 		_detail.generate_mipmaps = true
 		_detail.noise = noise(.012, 4, 1206)
 		var ramp = Gradient.new()
-		ramp.set_color(0, Color(.84, .86, .8))
+		ramp.set_color(0, Color(.88, .9, .85))
 		ramp.set_color(1, Color(1.0, 1.0, .98))
 		_detail.color_ramp = ramp
 	return _detail
@@ -159,9 +159,9 @@ static func sky() -> Sky:
 static func grade() -> GradientTexture1D:
 	if _grade == null:
 		var g = Gradient.new()
-		g.set_color(0, Color(.035, .045, .06))
-		g.set_color(1, Color(1.0, .985, .94))
-		g.add_point(.5, Color(.53, .51, .47))
+		g.set_color(0, Color(.02, .025, .035))
+		g.set_color(1, Color(1.0, .99, .96))
+		g.add_point(.5, Color(.535, .52, .5))
 		_grade = GradientTexture1D.new()
 		_grade.gradient = g
 		_grade.width = 256
