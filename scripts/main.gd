@@ -141,6 +141,13 @@ var board_switch: Button
 var pilots_panel: PanelContainer
 var pilots_backdrop: ColorRect
 var pilots_open: bool = false
+# "Wie speelt er?": at every launch the player picks their own pilot (or makes one) first.
+var welcome_panel: PanelContainer
+var welcome_backdrop: ColorRect
+var welcome_open: bool = false
+var welcome_grid: GridContainer
+var welcome_new: LineEdit
+var welcome_status: Label
 var pilot_list: VBoxContainer
 var pilot_new: LineEdit
 var pilot_status: Label
@@ -263,8 +270,8 @@ func _ready() -> void:
 	state="menu"
 	get_tree().quit_on_go_back=false
 	if not is_test_mode and not is_capture_mode:
-		# The app was ended in the middle of a flight or a test: pick it up again.
-		call_deferred("resume_session")
+		# First who plays; their flight or test that was cut off comes back after that.
+		call_deferred("open_welcome")
 	if is_test_mode:
 		call_deferred("smoke_test")
 	if is_capture_mode:
@@ -720,6 +727,7 @@ func build_ui() -> void:
 	build_homework()
 	build_quiz()
 	build_pilots()
+	build_welcome()
 
 # Big game titles: Lilita One with a thick outline and an extruded, warm
 # shadow that reads like a sticker on any map colour.
@@ -1629,7 +1637,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 # Overlay registry: every screen or dialog that sits on top of the menu, in
 # Back priority (topmost first). The open_* guards and go_back share it, so a
 # new overlay is added here and in the two helpers below, nowhere else.
-const OVERLAYS = ["credits","content","quiz","board","pilots","themes","homework","paint","photo"]
+const OVERLAYS = ["welcome","credits","content","quiz","board","pilots","themes","homework","paint","photo"]
 
 func overlay_is_open(overlay: String) -> bool:
 	match overlay:
@@ -1657,6 +1665,8 @@ func close_overlay(overlay: String) -> void:
 			close_leaderboard()
 		"pilots":
 			close_pilots()
+		"welcome":
+			close_welcome()
 		"themes":
 			close_themes()
 		"homework":
@@ -1898,6 +1908,8 @@ func finish_mission() -> void:
 	if region=="eu":
 		award_medal("europa")
 	var homework_done=record_homework(mission)
+	ProgressStore.bump_stat(saved,"flights",1,today())
+	ProgressStore.bump_stat(saved,"time",flight_time,today())
 	var fresh=HangarCatalog.newly_unlocked(points_before,medals_before,points(),saved.medals)
 	last_board_key=Leaderboard.key(record_key(mission),game_mode)
 	last_board_place=Leaderboard.add(saved.boards,last_board_key,{"pilot":pilot_name(),"points":earned,"time":snappedf(score if exam else flight_time,.1),"mistakes":mistakes,"date":Time.get_date_string_from_system()})
@@ -3309,6 +3321,7 @@ func check_quiz() -> void:
 		var before=float(saved.quiz.get(quiz_key,0.0))
 		quiz_best=ProgressStore.remember_quiz(saved.quiz,quiz_key,mark)
 		quiz_result.record=quiz_best>before
+		ProgressStore.bump_stat(saved,"tests",1,today())
 		save_data()
 	quiz_first_try=false
 	sfx.play("fanfare" if quiz_result.right==quiz_result.total else "chime" if quiz_result.right*10>=quiz_result.total*6 else "buzzer")
@@ -3611,6 +3624,164 @@ func refresh_pilots() -> void:
 	pilot_preview.configure(shown)
 	if is_instance_valid(hangar_pilot):
 		hangar_pilot.configure(look)
+
+# --- Wie speelt er? ----------------------------------------------------------
+# The launch screen: a tile per pilot on this device with their progress, and
+# a field for a new pilot. Everything a pilot earns (points, stars, homework,
+# test marks, unfinished flights and tests) is kept in that pilot's profile.
+
+func build_welcome() -> void:
+	var parts=overlay_panel(1010)
+	welcome_backdrop=parts[0]
+	welcome_backdrop.color=Color(.015,.055,.07,.94)
+	welcome_panel=parts[1]
+	welcome_panel.name="Welcome"
+	var col: VBoxContainer=parts[2]
+	col.add_child(kicker("NIEKS TOPORADAR · KIES JE PILOOT"))
+	col.add_child(title("Wie speelt er?",40))
+	var scroll=ScrollContainer.new()
+	scroll.custom_minimum_size.y=330
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	welcome_grid=GridContainer.new()
+	welcome_grid.name="WelcomePilots"
+	welcome_grid.columns=2
+	welcome_grid.add_theme_constant_override("h_separation",12)
+	welcome_grid.add_theme_constant_override("v_separation",12)
+	welcome_grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(welcome_grid)
+	col.add_child(kicker("NIEUW HIER?"))
+	var add_row=HBoxContainer.new()
+	add_row.add_theme_constant_override("separation",10)
+	col.add_child(add_row)
+	welcome_new=LineEdit.new()
+	welcome_new.name="WelcomeNew"
+	welcome_new.max_length=Leaderboard.MAX_PILOT
+	welcome_new.custom_minimum_size=Vector2(0,52)
+	welcome_new.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	welcome_new.placeholder_text="Typ je naam"
+	welcome_new.add_theme_font_size_override("font_size",20)
+	welcome_new.text_submitted.connect(func(_text): welcome_add())
+	add_row.add_child(welcome_new)
+	var add=button("Maak mijn piloot  →",welcome_add,true)
+	add.name="WelcomeAdd"
+	add.custom_minimum_size=Vector2(250,52)
+	add_row.add_child(add)
+	welcome_status=label("",15,MUTED)
+	welcome_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(welcome_status)
+
+func open_welcome() -> void:
+	if state!="menu" or not is_instance_valid(welcome_panel):
+		return
+	welcome_open=true
+	welcome_new.text=""
+	welcome_status.text="Tik op je naam. Je punten, sterren, huiswerk en toetsen zijn van jou alleen."
+	refresh_welcome()
+	welcome_backdrop.move_to_front()
+	welcome_panel.move_to_front()
+	welcome_backdrop.show()
+	welcome_panel.show()
+	reveal(welcome_panel)
+
+# Back on the launch screen keeps the pilot that played last.
+func close_welcome() -> void:
+	if not welcome_open:
+		return
+	welcome_open=false
+	welcome_new.release_focus()
+	welcome_panel.hide()
+	welcome_backdrop.hide()
+	update_best_label()
+	resume_session()
+
+static func today() -> String:
+	return Time.get_date_string_from_system()
+
+# One line per kind of progress, from a stored profile or the live top level of the save.
+func progress_lines(profile: Dictionary) -> PackedStringArray:
+	var pts=int(profile.get("points",0))
+	var best: Dictionary=profile.get("best",{})
+	var star_count=0
+	for key in best:
+		star_count+=int(best[key])
+	var homework: Array=profile.get("homework",[])
+	var cards=catalog.homework("nl").filter(func(item): return item.id in homework).size()
+	var marks: Array=profile.get("quiz",{}).values()
+	var stats: Dictionary=ProgressStore.clean_stats(profile.get("stats"))
+	var lines=PackedStringArray()
+	lines.append("%s · %d punten · %s %d" % [HangarCatalog.rank(pts),pts,"★",star_count])
+	lines.append("Huiswerk %d/%d gevlogen · %s" % [cards,catalog.homework("nl").size(),"beste toets "+quiz_mark_text(marks.max()) if not marks.is_empty() else "nog geen toets"])
+	if stats.has("last"):
+		var minutes=int(round(float(stats.get("time",0.0))/60.0))
+		lines.append("%d vluchten · %d toetsen · %d min gevlogen · %s" % [int(stats.get("flights",0)),int(stats.get("tests",0)),minutes,played_when(stats.last)])
+	else:
+		lines.append("Nog niet gespeeld")
+	return lines
+
+static func quiz_mark_text(mark: float) -> String:
+	return ("%.1f" % mark).replace(".",",")
+
+static func played_when(date: String) -> String:
+	if date==Time.get_date_string_from_system():
+		return "vandaag"
+	var days=int((Time.get_unix_time_from_system()-Time.get_unix_time_from_datetime_string(date+"T00:00:00"))/86400.0)
+	return "gisteren" if days<=1 else "%d dagen geleden" % days if days<14 else "laatst "+date
+
+func refresh_welcome() -> void:
+	if not is_instance_valid(welcome_grid):
+		return
+	for child in welcome_grid.get_children():
+		welcome_grid.remove_child(child)
+		child.queue_free()
+	sync_profile()
+	var active=pilot_name()
+	for name in ProgressStore.profile_names(saved):
+		var lines=progress_lines(saved.profiles[name])
+		var b=hangar_button("%s%s\n%s" % [name,"  · speelde als laatste" if name==active else "","\n".join(lines)],pick_player.bind(name),118,15)
+		b.name="Player_"+name
+		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		style_button(b,name==active,16,14)
+		welcome_grid.add_child(b)
+
+func pick_player(name: String) -> void:
+	if ProgressStore.find_profile(saved,name).is_empty():
+		return
+	if name!=pilot_name():
+		sync_profile()
+		ProgressStore.switch_profile(saved,name)
+		apply_profile()
+	ProgressStore.bump_stat(saved,"",0,today())
+	save_data()
+	sfx.play("whoosh",1.25)
+	close_welcome()
+
+# A new pilot plays at once and first chooses how their pilot looks.
+func welcome_add() -> void:
+	var name=Leaderboard.clean_pilot(welcome_new.text)
+	if name.is_empty():
+		welcome_status.text="Typ eerst je naam."
+		return
+	var existing=ProgressStore.find_profile(saved,name)
+	if not existing.is_empty():
+		welcome_status.text="%s bestaat al. Tik op die naam om verder te spelen." % existing
+		return
+	if saved.profiles.size()>=ProgressStore.MAX_PROFILES:
+		welcome_status.text="Er passen %d piloten op dit apparaat. Verwijder er eerst een bij Piloot in het menu." % ProgressStore.MAX_PROFILES
+		return
+	sync_profile()
+	ProgressStore.add_profile(saved,name)
+	ProgressStore.bump_stat(saved,"",0,today())
+	apply_profile()
+	save_data()
+	sfx.play("star",1.1)
+	welcome_open=false
+	welcome_new.release_focus()
+	welcome_panel.hide()
+	welcome_backdrop.hide()
+	update_best_label()
+	open_pilots()
+	pilot_status.text="Welkom, %s! Kies rechts hoe je piloot eruitziet." % pilot_name()
 
 # Puts the active profile on the helicopter, hangar and menu.
 func apply_profile() -> void:
@@ -4390,6 +4561,7 @@ func smoke_test() -> void:
 		bursts_before=fx.bursts_started
 	assert(hud_fx.banners_shown==banners_before+1,"Hit banner for the first goal; the last goal opens the summary instead")
 	assert(state=="summary" and not saved.has("flight_open"),"A finished flight leaves nothing to pick up")
+	assert(int(saved.stats.get("flights",0))>=1 and saved.stats.get("last","")==today(),"A finished flight is counted for the pilot")
 	assert(completed[0].mistakes==1 and completed[1].mistakes==0,"Mistakes reset between goals")
 	assert(mission_stars(1)==1,"Half correct on first try earns one star")
 	assert(JSON.stringify(saved.best)==stars_before,"Custom missions preserve preset stars")
@@ -4952,6 +5124,38 @@ func smoke_test() -> void:
 	assert(pilots_panel.get_global_rect().size.y<=720-32 and pilots_panel.get_global_rect().size.x<=1280-32,"Pilot screen fits a 720 px landscape phone")
 	go_back(false)
 	assert(not pilots_open and state=="menu","Back closes the pilot screen")
+	# Wie speelt er?: at launch a tile per pilot with their progress; a tap plays as that pilot.
+	var stat_probe: Dictionary={}
+	ProgressStore.bump_stat(stat_probe,"flights",1,"2026-12-30")
+	ProgressStore.bump_stat(stat_probe,"time",90.5,"2026-12-31")
+	ProgressStore.bump_stat(stat_probe,"",0,"2026-12-31")
+	assert(stat_probe.stats=={"flights":1,"time":90.5,"last":"2026-12-31"},"Flights, time and the last day played are counted per pilot")
+	assert(ProgressStore.clean_stats({"flights":-1,"tests":"3","time":INF,"last":"gisteren"}).is_empty(),"Odd play statistics are dropped")
+	assert("stats" in ProgressStore.PROFILE_KEYS and ProgressStore.VERSION==4,"Play statistics belong to a pilot and bump the save version")
+	open_welcome()
+	assert(welcome_open and top_overlay()=="welcome" and welcome_grid.get_child_count()==saved.profiles.size(),"The launch screen shows every pilot")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	print("Welcome panel: %s" % welcome_panel.get_global_rect().size)
+	assert(screen.encloses(welcome_panel.get_global_rect()),"The launch screen fits on screen")
+	welcome_new.text=""
+	welcome_add()
+	assert(welcome_open and welcome_status.text.contains("naam"),"No name, no pilot")
+	welcome_new.text=pilots_before.pilot.to_upper()
+	welcome_add()
+	assert(welcome_open and saved.profiles.size()==pilots_before.profiles.size(),"An existing name is not made twice")
+	welcome_new.text="Fenna"
+	welcome_add()
+	assert(pilot_name()=="Fenna" and points()==0 and not welcome_open and pilots_open and saved.stats.get("last","")==today(),"A new player gets their own pilot and first chooses a look")
+	close_pilots()
+	open_welcome()
+	var fenna_tile: Button=welcome_grid.get_node("Player_Fenna")
+	assert(fenna_tile.text.begins_with("Fenna") and fenna_tile.text.contains("vandaag") and fenna_tile.text.contains("Huiswerk 0/"),"A tile shows the pilot's progress")
+	pick_player(pilots_before.pilot)
+	assert(pilot_name()==pilots_before.pilot and not welcome_open and points()==int(pilots_before.points),"A tap on a tile plays as that pilot, with their own progress")
+	open_welcome()
+	go_back(false)
+	assert(not welcome_open and pilot_name()==pilots_before.pilot,"Back keeps the pilot that played last")
 	saved=pilots_before
 	apply_profile()
 	# The theme screen starts a theme route in the chosen mode.
